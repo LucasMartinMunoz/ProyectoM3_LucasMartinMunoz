@@ -23,19 +23,19 @@ Los montos se interpretan como pesos colombianos; el archivo original no indica 
 
 | Carpeta | Descripción |
 |---|---|
-| `Avances/Avance_1` | Limpieza y transformación en Power Query |
-| `Avances/Avance_2` | Modelo relacional en Python: 7 tablas y 6 relaciones |
-| `Avances/Avance_3` | Dashboard en Power BI |
+| `Avance_1` | Limpieza y transformación en Power Query |
+| `Avance_2` | Modelo relacional en Python: 7 tablas y 6 relaciones |
+| `Avance_3` | Dashboard en Power BI |
 | `Documentacion` | README completo, conclusiones y recomendaciones |
 
 ## Modelo relacional
 
-![Diagrama entidad-relación](Avances/Avance_2/diagrama_ER.png)
+![Diagrama entidad-relación](Avance_2/diagrama_ER.png)
 
 ## Cómo reproducirlo
 
 1. Abrir `Avance_1_Limpieza_Transformacion.pbix`, actualizar la ruta de `ventas.csv` en `RutaArchivo` y refrescar.
-2. Exportar la tabla como `ventasTransformed.csv` en `Avances/Avance_1`.
+2. Exportar la tabla como `ventasTransformed.csv` en `Avance_1`.
 3. Instalar las librerías: `pip install pandas numpy matplotlib openpyxl jinja2 ipykernel`.
 4. Ejecutar completo `Avance_2_Modelo_Relacional.ipynb`, que genera `modeloVentas.xlsx`.
 5. Abrir `Avance_3_Dashboard_PowerBI.pbix`, actualizar la ruta del Excel y refrescar.
