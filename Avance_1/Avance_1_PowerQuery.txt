@@ -1,0 +1,136 @@
+let
+    // ===== CONFIGURACIÓN: reemplazar por la ruta de ventas.csv en tu computadora =====
+    RutaArchivo = "C:\CAMBIAR\ProyectoM3\Avances\Avance_1\ventas.csv",
+
+    // ===== FUNCIONES Y DICCIONARIOS =====
+    // Devuelve la ciudad oficial. Sirve para el campo ciudad y para el nombre de sucursal.
+    // Si aparece un valor desconocido devuelve "REVISAR" en lugar de ocultarlo.
+    fnCiudad = (texto as nullable text) as nullable text =>
+        if texto = null then null
+        else if Text.Contains(texto, "medell", Comparer.OrdinalIgnoreCase) then "Medellín"
+        else if Text.Contains(texto, "bogot", Comparer.OrdinalIgnoreCase) then "Bogotá"
+        else if Text.Contains(texto, "cali", Comparer.OrdinalIgnoreCase) then "Cali"
+        else if Text.Contains(texto, "pere", Comparer.OrdinalIgnoreCase) then "Pereira"
+        else "REVISAR",
+
+    // "Techcore bogota#1" -> "TechCore Bogotá #1"
+    fnSucursal = (texto as text) as text =>
+        "TechCore " & fnCiudad(texto)
+        & (if Text.Contains(texto, "#") then " #" & Text.Trim(Text.AfterDelimiter(texto, "#")) else ""),
+
+    MarcasCorregidas = [
+        Lenvo = "Lenovo", HPP = "HP", Del = "Dell", Aple = "Apple", Azus = "Asus",
+        Acr = "Acer", Samsng = "Samsung", Microsofft = "Microsoft", MSY = "MSI", Razor = "Razer"
+    ],
+    fnMarca = (texto as nullable text) as nullable text =>
+        if texto = null then null else Record.FieldOrDefault(MarcasCorregidas, texto, texto),
+
+    // ===== 1. IMPORTACIÓN =====
+    Origen = Csv.Document(File.Contents(RutaArchivo), [Delimiter = ",", Columns = 30, Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+    EncabezadosPromovidos = Table.PromoteHeaders(Origen, [PromoteAllScalars = true]),
+
+    // ===== 2. DUPLICADOS: solo filas idénticas en las 30 columnas (30.307 -> 30.000) =====
+    DuplicadosEliminados = Table.Distinct(EncabezadosPromovidos),
+
+    // ===== 3. NOMBRES DE COLUMNAS: PascalCase, entidad primero =====
+    ColumnasRenombradas = Table.RenameColumns(DuplicadosEliminados, {
+        {"CiudadSucursal", "SucursalCiudad"},
+        {"Cliente_Nombre", "ClienteNombre"},
+        {"GeneroCliente", "ClienteGenero"},
+        {"edadcliente", "ClienteEdad"},
+        {"EmailCliente", "ClienteEmail"},
+        {"TelefonoCliente", "ClienteTelefono"},
+        {"Direccion_Cliente", "ClienteDireccion"},
+        {"NombreProducto1", "ProductoNombre1"},
+        {"MarcaProducto1", "ProductoMarca1"},
+        {"CantidadProducto1", "ProductoCantidad1"},
+        {"PrecioUnitarioProducto1", "ProductoPrecioUnitario1"},
+        {"SubtotalProducto1", "ProductoSubtotal1"},
+        {"NombreProducto2", "ProductoNombre2"},
+        {"MarcaProducto2", "ProductoMarca2"},
+        {"CantidadProducto2", "ProductoCantidad2"},
+        {"PrecioUnitarioProducto2", "ProductoPrecioUnitario2"},
+        {"SubtotalProducto2", "ProductoSubtotal2"},
+        {"NombreProducto3", "ProductoNombre3"},
+        {"MarcaProducto3", "ProductoMarca3"},
+        {"CantidadProducto3", "ProductoCantidad3"},
+        {"PrecioUnitarioProducto3", "ProductoPrecioUnitario3"},
+        {"SubtotalProducto3", "ProductoSubtotal3"}
+    }),
+
+    // ===== 4. VACÍOS: el CSV los trae como texto vacío; se convierten en null reales =====
+    VaciosANulos = Table.ReplaceValue(ColumnasRenombradas, "", null, Replacer.ReplaceValue, Table.ColumnNames(ColumnasRenombradas)),
+
+    // ===== 5. TIPOS: "en-US" porque el archivo usa punto decimal. NO quitar: =====
+    // con configuración regional en español, "9600000.0" podría leerse como 96000000
+    TiposAsignados = Table.TransformColumnTypes(VaciosANulos, {
+        {"VentaID", type text},
+        {"FechaVenta", type date},
+        {"HoraVenta", type time},
+        {"SucursalNombre", type text},
+        {"SucursalCiudad", type text},
+        {"VendedorNombre", type text},
+        {"ClienteNombre", type text},
+        {"ClienteGenero", type text},
+        {"ClienteEdad", Int64.Type},
+        {"ClienteEmail", type text},
+        {"ClienteTelefono", type text},
+        {"ClienteDireccion", type text},
+        {"MetodoPago", type text},
+        {"ProductoNombre1", type text},
+        {"ProductoMarca1", type text},
+        {"ProductoCantidad1", Int64.Type},
+        {"ProductoPrecioUnitario1", type number},
+        {"ProductoSubtotal1", type number},
+        {"ProductoNombre2", type text},
+        {"ProductoMarca2", type text},
+        {"ProductoCantidad2", Int64.Type},
+        {"ProductoPrecioUnitario2", type number},
+        {"ProductoSubtotal2", type number},
+        {"ProductoNombre3", type text},
+        {"ProductoMarca3", type text},
+        {"ProductoCantidad3", Int64.Type},
+        {"ProductoPrecioUnitario3", type number},
+        {"ProductoSubtotal3", type number},
+        {"DescuentoVenta", type number},
+        {"TotalVenta", type number}
+    }, "en-US"),
+
+    // ===== 6. NORMALIZACIÓN DE TEXTOS =====
+    SucursalNormalizada = Table.TransformColumns(TiposAsignados, {{"SucursalNombre", fnSucursal, type text}}),
+    CiudadNormalizada = Table.TransformColumns(SucursalNormalizada, {{"SucursalCiudad", fnCiudad, type text}}),
+    MarcasNormalizadas = Table.TransformColumns(CiudadNormalizada, {
+        {"ProductoMarca1", fnMarca, type text},
+        {"ProductoMarca2", fnMarca, type text},
+        {"ProductoMarca3", fnMarca, type text}
+    }),
+    // Teléfono: se quitan espacios y se conserva el prefijo original (+34)
+    TelefonoNormalizado = Table.TransformColumns(MarcasNormalizadas, {
+        {"ClienteTelefono", each if _ = null then null else Text.Remove(_, " "), type text}
+    }),
+    DireccionNormalizada = Table.TransformColumns(TelefonoNormalizado, {
+        {"ClienteDireccion", each Text.Replace(Text.Replace(_, "cll ", "Calle "), "cra ", "Carrera "), type text}
+    }),
+
+    // ===== 7. NULOS =====
+    // Ciudad: se deduce de la sucursal, que siempre está informada y pertenece a una sola ciudad (431 casos)
+    CiudadCompletada = Table.ReplaceValue(DireccionNormalizada, null, each fnCiudad([SucursalNombre]), Replacer.ReplaceValue, {"SucursalCiudad"}),
+    // Descuento: 0, porque en los 6.014 casos TotalVenta = suma de subtotales
+    DescuentoCompletado = Table.ReplaceValue(CiudadCompletada, null, 0, Replacer.ReplaceValue, {"DescuentoVenta"}),
+    // Categóricos sin dato recuperable
+    TextosCompletados = Table.ReplaceValue(DescuentoCompletado, null, "No especificado", Replacer.ReplaceValue, {"MetodoPago", "ClienteEmail", "ClienteTelefono"}),
+    // Producto 2 y 3 quedan en null a propósito: la venta tuvo menos de 3 productos
+
+    // ===== 8. COLUMNAS DERIVADAS =====
+    AnioAgregado = Table.AddColumn(TextosCompletados, "AnioVenta", each Date.Year([FechaVenta]), Int64.Type),
+    MesAgregado = Table.AddColumn(AnioAgregado, "MesVenta", each Date.Month([FechaVenta]), Int64.Type),
+    RangoEdadAgregado = Table.AddColumn(MesAgregado, "ClienteRangoEdad", each
+        if [ClienteEdad] = null then "No especificado"
+        else if [ClienteEdad] < 18 then "REVISAR"
+        else if [ClienteEdad] <= 25 then "18-25"
+        else if [ClienteEdad] <= 35 then "26-35"
+        else if [ClienteEdad] <= 45 then "36-45"
+        else if [ClienteEdad] <= 51 then "46-51"
+        else "REVISAR", type text)
+in
+    RangoEdadAgregado
